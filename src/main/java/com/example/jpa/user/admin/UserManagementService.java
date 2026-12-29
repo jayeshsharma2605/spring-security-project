@@ -61,7 +61,7 @@ public class UserManagementService {
         }
 
         String temporaryPassword = passwordGenerator.generate();
-        AppUser user = new AppUser(username, passwordEncoder.encode(temporaryPassword));
+        AppUser user = new AppUser(username, AppUser.NO_LOCAL_PASSWORD);
         for (String roleName : dto.roles()) {
             String name = roleName.trim().toUpperCase();
             if (name.equals(RoleNames.STUDENT)) {
@@ -91,7 +91,6 @@ public class UserManagementService {
     public CreatedUserResponse resetPassword(Long id) {
         AppUser user = getUser(id);
         String temporaryPassword = passwordGenerator.generate();
-        user.setPassword(passwordEncoder.encode(temporaryPassword));
         authServerUsers.setPassword(user.getUsername(), temporaryPassword);   // also ends every old session
         return new CreatedUserResponse(user.getId(), user.getUsername(), roleNames(user), temporaryPassword);
     }

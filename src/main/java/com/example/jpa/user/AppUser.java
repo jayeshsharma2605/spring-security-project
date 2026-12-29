@@ -18,6 +18,12 @@ import java.util.Set;
 @Table(name = "app_user")
 public class AppUser {
 
+    /**
+     * Stored in "password" since single sign-on: people sign in at auth-server, never here, so this API
+     * keeps no password (hash) at all. Not a valid hash of anything, so it can never match.
+     */
+    public static final String NO_LOCAL_PASSWORD = "{sso}";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

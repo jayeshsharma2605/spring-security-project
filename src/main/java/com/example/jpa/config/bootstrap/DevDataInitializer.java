@@ -66,7 +66,7 @@ public class DevDataInitializer implements CommandLineRunner {
                 || studentRepository.existsByEmailIgnoreCase("student1@example.com")) {
             return;   // already linked (every start after the first), or the email is taken
         }
-        AppUser link = new AppUser(subject, passwordEncoder.encode(UUID.randomUUID().toString()));
+        AppUser link = new AppUser(subject, AppUser.NO_LOCAL_PASSWORD);
         link.addRole(roleRepository.findByName(RoleNames.STUDENT).orElseThrow());
         appUserRepository.save(link);
 
@@ -83,7 +83,7 @@ public class DevDataInitializer implements CommandLineRunner {
         if (appUserRepository.existsByUsername(username)) {
             return;
         }
-        AppUser user = new AppUser(username, passwordEncoder.encode(rawPassword));
+        AppUser user = new AppUser(username, AppUser.NO_LOCAL_PASSWORD);
         user.addRole(roleRepository.findByName(roleName).orElseThrow());
         appUserRepository.save(user);
     }

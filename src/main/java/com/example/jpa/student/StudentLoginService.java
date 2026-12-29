@@ -56,7 +56,7 @@ public class StudentLoginService {
         }
 
         String temporaryPassword = passwordGenerator.generate();
-        AppUser user = new AppUser(username, passwordEncoder.encode(temporaryPassword));
+        AppUser user = new AppUser(username, AppUser.NO_LOCAL_PASSWORD);
         user.addRole(roleRepository.findByName(RoleNames.STUDENT)
                 .orElseThrow(() -> new IllegalStateException("STUDENT role is missing")));
         authServerUsers.createUser(username, temporaryPassword, username, RoleNames.STUDENT);
@@ -67,7 +67,6 @@ public class StudentLoginService {
     @Transactional
     public String resetPassword(AppUser user) {
         String temporaryPassword = passwordGenerator.generate();
-        user.setPassword(passwordEncoder.encode(temporaryPassword));
         user.setEnabled(true);
         appUserRepository.save(user);
         authServerUsers.setPassword(user.getUsername(), temporaryPassword);   // ends every old session

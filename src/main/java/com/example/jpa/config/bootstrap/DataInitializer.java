@@ -94,22 +94,11 @@ public class DataInitializer implements CommandLineRunner {
             return;
         }
 
-        boolean generated = bootstrapAdminPassword == null || bootstrapAdminPassword.isBlank();
-        String password = generated ? passwordGenerator.generate() : bootstrapAdminPassword;
-
-        AppUser admin = new AppUser(bootstrapAdminUsername, passwordEncoder.encode(password));
+        // Only this API's link to the person: they sign in at auth-server (username = the token's "sub"),
+        // where the matching user needs the student-api role ADMIN
+        AppUser admin = new AppUser(bootstrapAdminUsername, AppUser.NO_LOCAL_PASSWORD);
         admin.addRole(roleRepository.findByName(RoleNames.ADMIN).orElseThrow());
         appUserRepository.save(admin);
-
-        if (generated) {
-            log.warn("""
-
-                    ==========================================================
-                     First admin created:  username = {}   password = {}
-                     This is shown only once. Change it now: PUT /account/password
-                    ==========================================================""", bootstrapAdminUsername, password);
-        } else {
-            log.info("First admin '{}' created from configuration", bootstrapAdminUsername);
-        }
+        log.info("First admin '{}' linked; this person signs in at auth-server", bootstrapAdminUsername);
     }
 }
