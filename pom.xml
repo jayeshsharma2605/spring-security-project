@@ -38,6 +38,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
+		<!-- Accept access tokens issued by auth-server (OAuth 2.1 resource server: JWT + JWKS) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
 		<!-- Bean Validation: @Valid, @NotBlank, @Email, @Size ... on request DTOs -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

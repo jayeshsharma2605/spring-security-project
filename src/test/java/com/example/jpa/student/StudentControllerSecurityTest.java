@@ -1,34 +1,25 @@
 package com.example.jpa.student;
 
-import com.example.jpa.auth.jwt.JwtKeyConfig;
-import com.example.jpa.auth.jwt.JwtService;
-import com.example.jpa.auth.jwt.TokenVersionService;
-import com.example.jpa.auth.token.RefreshTokenService;
-import com.example.jpa.auth.user.DatabaseUserDetailsService;
 import com.example.jpa.common.exception.NotFoundException;
-import com.example.jpa.config.PasswordConfig;
 import com.example.jpa.config.SecurityConfig;
-import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import javax.crypto.SecretKey;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.Date;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -41,20 +32,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * invalid body -> 400 with field errors.
  */
 @WebMvcTest(StudentController.class)
-@Import({SecurityConfig.class, PasswordConfig.class, JwtKeyConfig.class, JwtService.class})
-@TestPropertySource(properties = "app.jwt.secret-key=dGVzdC1vbmx5LWtleS1ub3QtYS1zZWNyZXQtMzJieXQ=")   // test-only key
+@Import(SecurityConfig.class)
 class StudentControllerSecurityTest {
 
     private static final String VALID_STUDENT = """
             { "firstname": "Riya", "lastname": "Patil", "email": "riya@example.com" }""";
 
     @Autowired MockMvc mvc;
-    @Autowired SecretKey jwtSigningKey;
 
     @MockitoBean StudentService studentService;
-    @MockitoBean DatabaseUserDetailsService userDetailsService;
-    @MockitoBean RefreshTokenService refreshTokenService;   // needed by SecurityConfig (login filter)
-    @MockitoBean TokenVersionService tokenVersionService;   // returns version 0 unless stubbed
+    @MockitoBean JwtDecoder jwtDecoder;   // auth-server's tokens are verified by a JwtDecoder; mocked here (no network)
 
     @Test
     void notLoggedIn_is401() throws Exception {
@@ -130,41 +117,38 @@ class StudentControllerSecurityTest {
         verify(studentService, never()).delete(any());
     }
 
-    // ---------- JWT: the same endpoint with "Authorization: Bearer <token>" instead of a mock user ----------
+    // ---------- auth-server tokens: "Authorization: Bearer <token>" instead of a mock user ----------
+    // jwt() builds an already-verified token; the authorities are mapped with the SAME converter as production.
 
-    private String bearer(List<String> authorities, Instant expiresAt) {
-        return "Bearer " + Jwts.builder()
-                .subject("trainee")
-                .claim("authorities", authorities)
-                .claim("ver", 0)
-                .issuedAt(Date.from(Instant.now()))
-                .expiration(Date.from(expiresAt))
-                .signWith(jwtSigningKey)
-                .compact();
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor token(String... authorities) {
+        return jwt()
+                .jwt(token -> token.subject("trainee1").claim("authorities", List.of(authorities)))
+                .authorities(SecurityConfig.authoritiesConverter());
     }
 
     @Test
-    void list_withValidBearerToken_is200() throws Exception {
+    void list_withAuthServerTokenHavingStudentRead_is200() throws Exception {
         when(studentService.findAll()).thenReturn(List.of());
 
-        mvc.perform(get("/students").header("Authorization",
-                        bearer(List.of("student:read"), Instant.now().plus(5, ChronoUnit.MINUTES))))
+        mvc.perform(get("/students").with(token("ROLE_ADMINTRAINEE", "student:read")))
                 .andExpect(status().isOk());
     }
 
     @Test
-    void create_withBearerTokenWithoutStudentWrite_is403() throws Exception {
+    void create_withAuthServerTokenWithoutStudentWrite_is403() throws Exception {
         mvc.perform(post("/students").contentType(MediaType.APPLICATION_JSON).content(VALID_STUDENT)
-                        .header("Authorization", bearer(List.of("student:read"), Instant.now().plus(5, ChronoUnit.MINUTES))))
+                        .with(token("student:read")))
                 .andExpect(status().isForbidden());
         verify(studentService, never()).create(any());
     }
 
     @Test
-    void list_withExpiredBearerToken_is401() throws Exception {
-        mvc.perform(get("/students").header("Authorization",
-                        bearer(List.of("student:read"), Instant.now().minus(1, ChronoUnit.MINUTES))))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("Token has expired, log in again"));
+    void invalidToken_is401() throws Exception {
+        // e.g. expired, wrong signature, or meant for another application (aud): the decoder rejects it
+        when(jwtDecoder.decode("not-a-valid-token")).thenThrow(new BadJwtException("Jwt expired"));
+
+        mvc.perform(get("/students").header("Authorization", "Bearer not-a-valid-token"))
+                .andExpect(status().isUnauthorized());
+        verify(studentService, never()).findAll();
     }
 }

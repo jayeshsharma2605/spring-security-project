@@ -1,101 +1,69 @@
 package com.example.jpa.config;
 
-import com.example.jpa.auth.jwt.JwtProperties;
-import com.example.jpa.auth.jwt.JwtService;
-import com.example.jpa.auth.jwt.JwtTokenVerifier;
-import com.example.jpa.auth.jwt.TokenVersionService;
-import com.example.jpa.auth.login.JwtUsernameAndPasswordAuthenticationFilter;
-import com.example.jpa.auth.token.RefreshTokenService;
-import com.example.jpa.auth.user.DatabaseUserDetailsService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.ProviderManager;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-
-import javax.crypto.SecretKey;
 
 /*
- * Spring Security 6+ (Spring Boot 3/4): WebSecurityConfigurerAdapter no longer exists.
- * We declare beans instead:
- *   - SecurityFilterChain        -> which URLs are public / need login
- *   - @EnableMethodSecurity      -> role checks are done with @PreAuthorize on controller methods
- *   - DaoAuthenticationProvider  -> checks logins against users loaded from the database
- *                                   (DatabaseUserDetailsService -> SecurityUserDao -> app_user table)
- *   - PasswordEncoder            -> defined in PasswordConfig (BCrypt), injected here
+ * This API is now a RESOURCE SERVER: it no longer logs anyone in and no longer issues tokens.
+ * Users log in at auth-server (single sign-on), which issues the access tokens; this API only checks them.
+ *
+ * Every request must carry "Authorization: Bearer <access token from auth-server>". The token is checked
+ * (properties spring.security.oauth2.resourceserver.jwt.*):
+ *   - signature  with auth-server's public key (JWKS, found through the issuer's discovery document)
+ *   - exp, iss   not expired, issued by OUR auth-server
+ *   - aud        meant for THIS application ("student-api"), not for another app
+ * Then the "authorities" claim becomes the user's authorities, so every @Can… annotation
+ * (@PreAuthorize("hasAuthority('student:read')")) and ProfileSecurity work exactly as before.
+ *
+ * The old login (POST /login, /auth/refresh, /auth/logout, JwtTokenVerifier, HTTP Basic) is no longer in
+ * this chain. Its classes are still in the project until the cleanup step.
  */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity   // turns on @PreAuthorize / @PostAuthorize
 public class SecurityConfig {
 
-    private final PasswordEncoder passwordEncoder;
-    private final DatabaseUserDetailsService userDetailsService;
-    private final JwtProperties jwtProperties;
-    private final SecretKey jwtSigningKey;
-    private final JwtService jwtService;
-    private final RefreshTokenService refreshTokenService;
-    private final TokenVersionService tokenVersionService;
-
-    public SecurityConfig(PasswordEncoder passwordEncoder,
-                          DatabaseUserDetailsService userDetailsService,
-                          JwtProperties jwtProperties,
-                          SecretKey jwtSigningKey,
-                          JwtService jwtService,
-                          RefreshTokenService refreshTokenService,
-                          TokenVersionService tokenVersionService) {
-        this.passwordEncoder = passwordEncoder;
-        this.userDetailsService = userDetailsService;
-        this.jwtProperties = jwtProperties;
-        this.jwtSigningKey = jwtSigningKey;
-        this.jwtService = jwtService;
-        this.refreshTokenService = refreshTokenService;
-        this.tokenVersionService = tokenVersionService;
-    }
+    /** Claim in auth-server's access tokens that holds the user's roles and permissions for this API. */
+    public static final String AUTHORITIES_CLAIM = "authorities";
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-                // REST API tested from Postman: no browser forms, so CSRF protection is turned off.
+                // Tokens travel in the Authorization header, never in cookies: CSRF does not apply
                 .csrf(csrf -> csrf.disable())
-                // REST API: no server session/cookie - every request must carry its own credentials
+                // No server session: every request carries its own token
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/", "/index", "/css/**", "/js/**", "/error").permitAll()                        // public (/error: show real error messages)
-                        // The refresh token in the body is the credential (no access token needed - it may have expired)
-                        .requestMatchers(HttpMethod.POST, "/auth/refresh", "/auth/logout").permitAll()
-                        .anyRequest().authenticated()                                                                     // everything else: must be logged in; WHICH role is checked by @PreAuthorize in the controllers
-                )
-                .authenticationProvider(daoAuthenticationProvider())
-                // POST /login with JSON username/password -> checked by the AuthenticationManager, returns access + refresh token
-                .addFilter(new JwtUsernameAndPasswordAuthenticationFilter(authenticationManager(), jwtService, refreshTokenService))
-                // Every other request: "Authorization: Bearer <token>" -> checked here, right after the login filter
-                .addFilterAfter(new JwtTokenVerifier(jwtProperties, jwtSigningKey, tokenVersionService), UsernamePasswordAuthenticationFilter.class)
-                .httpBasic(Customizer.withDefaults());   // username + password in each request (Basic Auth)
-
+                        .requestMatchers("/", "/index", "/css/**", "/js/**", "/error").permitAll()
+                        .anyRequest().authenticated())        // WHICH permission: @Can… on the controllers
+                .oauth2ResourceServer(resourceServer -> resourceServer
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
         return http.build();
     }
 
-    // DAO authentication: load the user from the database, then compare the BCrypt password hash.
-    @Bean
-    public DaoAuthenticationProvider daoAuthenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
-        provider.setPasswordEncoder(passwordEncoder);
-        return provider;
+    /**
+     * Token -> logged-in user:
+     *   name        = "sub" (auth-server's username), used by ProfileSecurity for ownership
+     *   authorities = the "authorities" claim exactly as auth-server wrote it ("ROLE_STUDENT", "student:read", ...)
+     */
+    public static JwtAuthenticationConverter jwtAuthenticationConverter() {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(authoritiesConverter());
+        return converter;
     }
 
-    // Used by the JWT login filter to check username + password (same database + BCrypt check as Basic Auth)
-    @Bean
-    public AuthenticationManager authenticationManager() {
-        return new ProviderManager(daoAuthenticationProvider());   // database + BCrypt, as today
+    /** Public so the security tests use the very same mapping. */
+    public static JwtGrantedAuthoritiesConverter authoritiesConverter() {
+        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
+        authorities.setAuthoritiesClaimName(AUTHORITIES_CLAIM);   // not the default "scope"/"scp" claim
+        authorities.setAuthorityPrefix("");                       // keep "student:read", not "SCOPE_student:read"
+        return authorities;
     }
 }
