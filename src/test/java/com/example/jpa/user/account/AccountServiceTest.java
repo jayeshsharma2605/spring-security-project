@@ -1,6 +1,5 @@
 package com.example.jpa.user.account;
 
-import com.example.jpa.auth.token.RefreshTokenService;
 import com.example.jpa.common.exception.BadRequestException;
 import com.example.jpa.user.AppUser;
 import com.example.jpa.user.AppUserRepository;
@@ -24,7 +23,6 @@ import static org.mockito.Mockito.when;
 class AccountServiceTest {
 
     @Mock AppUserRepository appUserRepository;
-    @Mock RefreshTokenService refreshTokenService;
 
     PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // low cost: fast tests
     AccountService accountService;
@@ -32,7 +30,7 @@ class AccountServiceTest {
 
     @BeforeEach
     void setUp() {
-        accountService = new AccountService(appUserRepository, encoder, refreshTokenService);
+        accountService = new AccountService(appUserRepository, encoder);
         user = new AppUser("riya@example.com", encoder.encode("OldPass123"));
         when(appUserRepository.findByUsername("riya@example.com")).thenReturn(Optional.of(user));
     }
@@ -43,7 +41,6 @@ class AccountServiceTest {
 
         assertThat(encoder.matches("NewPass456", user.getPassword())).isTrue();
         assertThat(user.getPassword()).doesNotContain("NewPass456");
-        verify(refreshTokenService).revokeAllForUser(user);   // logged out on every other device
     }
 
     @Test
@@ -52,7 +49,6 @@ class AccountServiceTest {
                 new ChangePasswordRequest("wrong", "NewPass456")))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Current password");
-        verify(refreshTokenService, never()).revokeAllForUser(user);
     }
 
     @Test

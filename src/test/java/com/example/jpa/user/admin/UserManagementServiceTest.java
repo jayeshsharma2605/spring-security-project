@@ -1,6 +1,5 @@
 package com.example.jpa.user.admin;
 
-import com.example.jpa.auth.token.RefreshTokenService;
 import com.example.jpa.common.exception.BadRequestException;
 import com.example.jpa.common.exception.ConflictException;
 import com.example.jpa.common.security.TemporaryPasswordGenerator;
@@ -31,14 +30,13 @@ class UserManagementServiceTest {
 
     @Mock AppUserRepository appUserRepository;
     @Mock RoleRepository roleRepository;
-    @Mock RefreshTokenService refreshTokenService;
 
     UserManagementService service;
 
     @BeforeEach
     void setUp() {
         service = new UserManagementService(appUserRepository, roleRepository,
-                new BCryptPasswordEncoder(4), new TemporaryPasswordGenerator(), refreshTokenService);
+                new BCryptPasswordEncoder(4), new TemporaryPasswordGenerator());
     }
 
     @Test
@@ -103,6 +101,5 @@ class UserManagementServiceTest {
 
         assertThat(result.enabled()).isFalse();
         assertThat(trainee.isEnabled()).isFalse();
-        verify(refreshTokenService).revokeAllForUser(trainee);   // disabled = logged out everywhere
     }
 }

@@ -8,7 +8,8 @@ import java.util.Set;
 
 /**
  * Database table for login users ("app_user").
- * This is the JPA entity (what is stored). SecurityUser is the Spring Security view of it (UserDetails).
+ * Since single sign-on, people log in at auth-server; this table links a student to the auth-server
+ * user with the same username (the token's "sub"). Its password and roles are from the time before SSO.
  * A user can have several roles (join table "user_role"); each role carries its permissions.
  * A user can also be granted extra permissions directly (join table "user_permission"),
  * without creating a new role. Effective permissions = permissions of all roles + direct permissions.
@@ -60,8 +61,7 @@ public class AppUser {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
-    // Copied into every access token (claim "ver"). Increase it to invalidate all of this user's
-    // access tokens immediately (see TokenVersionService).
+    // From the time this API issued its own tokens; revocation now happens at auth-server.
     @Column(name = "token_version", nullable = false)
     private int tokenVersion = 0;
 

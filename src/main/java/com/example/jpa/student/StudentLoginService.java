@@ -1,6 +1,5 @@
 package com.example.jpa.student;
 
-import com.example.jpa.auth.token.RefreshTokenService;
 import com.example.jpa.common.exception.BadRequestException;
 import com.example.jpa.common.exception.ConflictException;
 import com.example.jpa.common.security.TemporaryPasswordGenerator;
@@ -24,18 +23,15 @@ public class StudentLoginService {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final TemporaryPasswordGenerator passwordGenerator;
-    private final RefreshTokenService refreshTokenService;
 
     public StudentLoginService(AppUserRepository appUserRepository,
                                RoleRepository roleRepository,
                                PasswordEncoder passwordEncoder,
-                               TemporaryPasswordGenerator passwordGenerator,
-                               RefreshTokenService refreshTokenService) {
+                               TemporaryPasswordGenerator passwordGenerator) {
         this.appUserRepository = appUserRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.passwordGenerator = passwordGenerator;
-        this.refreshTokenService = refreshTokenService;
     }
 
     /** The new account plus its plain temporary password (never stored, only returned once). */
@@ -66,7 +62,6 @@ public class StudentLoginService {
         user.setPassword(passwordEncoder.encode(temporaryPassword));
         user.setEnabled(true);
         appUserRepository.save(user);
-        refreshTokenService.revokeAllForUser(user);   // old sessions end with the old password
         return temporaryPassword;
     }
 
@@ -75,6 +70,5 @@ public class StudentLoginService {
     public void disable(AppUser user) {
         user.setEnabled(false);
         appUserRepository.save(user);
-        refreshTokenService.revokeAllForUser(user);   // no new access tokens for this account
     }
 }

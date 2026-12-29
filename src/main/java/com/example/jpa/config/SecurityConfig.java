@@ -15,15 +15,17 @@ import org.springframework.security.web.SecurityFilterChain;
  * Users log in at auth-server (single sign-on), which issues the access tokens; this API only checks them.
  *
  * Every request must carry "Authorization: Bearer <access token from auth-server>". The token is checked
- * (properties spring.security.oauth2.resourceserver.jwt.*):
+ * by the JwtDecoder in AuthServerTokenConfig:
  *   - signature  with auth-server's public key (JWKS, found through the issuer's discovery document)
  *   - exp, iss   not expired, issued by OUR auth-server
  *   - aud        meant for THIS application ("student-api"), not for another app
  * Then the "authorities" claim becomes the user's authorities, so every @Can… annotation
  * (@PreAuthorize("hasAuthority('student:read')")) and ProfileSecurity work exactly as before.
  *
- * The old login (POST /login, /auth/refresh, /auth/logout, JwtTokenVerifier, HTTP Basic) is no longer in
- * this chain. Its classes are still in the project until the cleanup step.
+ * Plus: is the token still ACTIVE at auth-server (not revoked)? See auth/server/AuthServerTokenConfig.
+ *
+ * The old login of this API (POST /login, /auth/refresh, /auth/logout, its own JWTs and refresh tokens)
+ * has been removed: logging in, sessions and token refresh all happen at auth-server.
  */
 @Configuration
 @EnableWebSecurity

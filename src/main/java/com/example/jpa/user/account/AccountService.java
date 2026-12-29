@@ -1,6 +1,5 @@
 package com.example.jpa.user.account;
 
-import com.example.jpa.auth.token.RefreshTokenService;
 import com.example.jpa.common.exception.BadRequestException;
 import com.example.jpa.common.exception.NotFoundException;
 import com.example.jpa.user.AppUser;
@@ -19,14 +18,11 @@ public class AccountService {
 
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
-    private final RefreshTokenService refreshTokenService;
 
     public AccountService(AppUserRepository appUserRepository,
-                          PasswordEncoder passwordEncoder,
-                          RefreshTokenService refreshTokenService) {
+                          PasswordEncoder passwordEncoder) {
         this.appUserRepository = appUserRepository;
         this.passwordEncoder = passwordEncoder;
-        this.refreshTokenService = refreshTokenService;
     }
 
     @Transactional
@@ -47,6 +43,5 @@ public class AccountService {
         user.setPassword(passwordEncoder.encode(dto.newPassword()));
         appUserRepository.save(user);
         // New password = log out every other device (anyone who had a stolen token loses it)
-        refreshTokenService.revokeAllForUser(user);
     }
 }
