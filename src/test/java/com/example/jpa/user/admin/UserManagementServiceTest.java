@@ -1,5 +1,6 @@
 package com.example.jpa.user.admin;
 
+import com.example.jpa.auth.server.AuthServerUsers;
 import com.example.jpa.common.exception.BadRequestException;
 import com.example.jpa.common.exception.ConflictException;
 import com.example.jpa.common.security.TemporaryPasswordGenerator;
@@ -30,13 +31,14 @@ class UserManagementServiceTest {
 
     @Mock AppUserRepository appUserRepository;
     @Mock RoleRepository roleRepository;
+    @Mock AuthServerUsers authServerUsers;
 
     UserManagementService service;
 
     @BeforeEach
     void setUp() {
         service = new UserManagementService(appUserRepository, roleRepository,
-                new BCryptPasswordEncoder(4), new TemporaryPasswordGenerator());
+                new BCryptPasswordEncoder(4), new TemporaryPasswordGenerator(), authServerUsers);
     }
 
     @Test
@@ -50,6 +52,8 @@ class UserManagementServiceTest {
         assertThat(result.username()).isEqualTo("priya");
         assertThat(result.roles()).containsExactly("ADMINTRAINEE");
         assertThat(result.temporaryPassword()).hasSize(12);
+        // the login itself is created at auth-server, with the same temporary password and role
+        verify(authServerUsers).createUser("priya", result.temporaryPassword(), null, "ADMINTRAINEE");
     }
 
     @Test
@@ -101,5 +105,6 @@ class UserManagementServiceTest {
 
         assertThat(result.enabled()).isFalse();
         assertThat(trainee.isEnabled()).isFalse();
+        verify(authServerUsers).setEnabled("priya", false);   // disabled at auth-server: logged out everywhere
     }
 }

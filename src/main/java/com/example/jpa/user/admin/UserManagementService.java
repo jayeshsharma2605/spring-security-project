@@ -1,5 +1,6 @@
 package com.example.jpa.user.admin;
 
+import com.example.jpa.auth.server.AuthServerUsers;
 import com.example.jpa.common.exception.BadRequestException;
 import com.example.jpa.common.exception.ConflictException;
 import com.example.jpa.common.exception.NotFoundException;
@@ -20,6 +21,10 @@ import java.util.stream.Collectors;
 /**
  * Admin management of login accounts (staff: admins, trainees, ...).
  * Student logins are created together with the student via POST /students.
+ *
+ * Since single sign-on the LOGIN itself lives at auth-server: creating, resetting the password and
+ * disabling/enabling happen there (AuthServerUsers). The local app_user row stays as this API's link to
+ * the person (ownership, students), with the same username.
  */
 @Service
 public class UserManagementService {
@@ -28,15 +33,18 @@ public class UserManagementService {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final TemporaryPasswordGenerator passwordGenerator;
+    private final AuthServerUsers authServerUsers;
 
     public UserManagementService(AppUserRepository appUserRepository,
                                  RoleRepository roleRepository,
                                  PasswordEncoder passwordEncoder,
-                                 TemporaryPasswordGenerator passwordGenerator) {
+                                 TemporaryPasswordGenerator passwordGenerator,
+                                 AuthServerUsers authServerUsers) {
         this.appUserRepository = appUserRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.passwordGenerator = passwordGenerator;
+        this.authServerUsers = authServerUsers;
     }
 
     @Transactional
@@ -63,6 +71,11 @@ public class UserManagementService {
             user.addRole(roleRepository.findByName(name)
                     .orElseThrow(() -> new BadRequestException("Unknown role " + name)));
         }
+        // The login itself: at auth-server, with the same roles (student-api roles there)
+        List<String> roles = user.getRoles().stream().map(Role::getName).sorted().toList();
+        authServerUsers.createUser(username, temporaryPassword, null, roles.getFirst());
+        roles.stream().skip(1).forEach(role -> authServerUsers.addRole(username, role));
+
         AppUser saved = appUserRepository.save(user);
         return new CreatedUserResponse(saved.getId(), saved.getUsername(), roleNames(saved), temporaryPassword);
     }
@@ -79,6 +92,7 @@ public class UserManagementService {
         AppUser user = getUser(id);
         String temporaryPassword = passwordGenerator.generate();
         user.setPassword(passwordEncoder.encode(temporaryPassword));
+        authServerUsers.setPassword(user.getUsername(), temporaryPassword);   // also ends every old session
         return new CreatedUserResponse(user.getId(), user.getUsername(), roleNames(user), temporaryPassword);
     }
 
@@ -92,8 +106,7 @@ public class UserManagementService {
             throw new BadRequestException("You can't disable the last active admin");
         }
         user.setEnabled(enabled);
-        if (!enabled) {
-        }
+        authServerUsers.setEnabled(user.getUsername(), enabled);   // disabled = logged out everywhere, at once
         return toResponse(user);
     }
 

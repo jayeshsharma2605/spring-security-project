@@ -1,47 +1,27 @@
 package com.example.jpa.user.account;
 
+import com.example.jpa.auth.server.AuthServerUsers;
 import com.example.jpa.common.exception.BadRequestException;
-import com.example.jpa.common.exception.NotFoundException;
-import com.example.jpa.user.AppUser;
-import com.example.jpa.user.AppUserRepository;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Actions a logged-in user does on their own account.
+ *
+ * Since single sign-on, passwords live at auth-server, and only auth-server can check the CURRENT
+ * password before setting a new one. So PUT /account/password answers with where to do it:
+ * auth-server's "Change password" page (which also ends every session and token of the user).
  */
 @Service
 public class AccountService {
 
-    private static final int MIN_PASSWORD_LENGTH = 8;
+    private final AuthServerUsers authServerUsers;
 
-    private final AppUserRepository appUserRepository;
-    private final PasswordEncoder passwordEncoder;
-
-    public AccountService(AppUserRepository appUserRepository,
-                          PasswordEncoder passwordEncoder) {
-        this.appUserRepository = appUserRepository;
-        this.passwordEncoder = passwordEncoder;
+    public AccountService(AuthServerUsers authServerUsers) {
+        this.authServerUsers = authServerUsers;
     }
 
-    @Transactional
     public void changePassword(String username, ChangePasswordRequest dto) {
-        AppUser user = appUserRepository.findByUsername(username)
-                .orElseThrow(() -> new NotFoundException("User not found"));
-
-        if (dto.currentPassword() == null || !passwordEncoder.matches(dto.currentPassword(), user.getPassword())) {
-            throw new BadRequestException("Current password is wrong");
-        }
-        if (dto.newPassword() == null || dto.newPassword().length() < MIN_PASSWORD_LENGTH) {
-            throw new BadRequestException("New password must be at least " + MIN_PASSWORD_LENGTH + " characters");
-        }
-        if (passwordEncoder.matches(dto.newPassword(), user.getPassword())) {
-            throw new BadRequestException("New password must be different from the current one");
-        }
-
-        user.setPassword(passwordEncoder.encode(dto.newPassword()));
-        appUserRepository.save(user);
-        // New password = log out every other device (anyone who had a stolen token loses it)
+        throw new BadRequestException("Passwords are managed by the login server. Change yours at "
+                + authServerUsers.accountPasswordUrl());
     }
 }
